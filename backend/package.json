@@ -1,0 +1,44 @@
+{
+  "name": "auto-ticketing",
+  "version": "2.0.0",
+  "description": "Interpark auto ticketing program",
+  "main": "main.js",
+  "author": "Gemini",
+  "license": "MIT",
+  "scripts": {
+    "start": "concurrently \"electron .\" \"node server.js\"",
+    "dist": "electron-builder"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.55.0",
+    "cors": "^2.8.5",
+    "express": "^4.19.2",
+    "puppeteer": "^22.13.1",
+    "puppeteer-extra": "^3.3.6",
+    "puppeteer-extra-plugin-stealth": "^2.11.2",
+    "socket.io": "^4.7.5",
+    "uuid": "^11.1.0"
+  },
+  "devDependencies": {
+    "electron": "^31.2.1",
+    "electron-builder": "^24.13.3"
+  },
+  "build": {
+    "appId": "com.gemini.autoticketing",
+    "productName": "AutoTicketing",
+    "files": [
+      "main.js",
+      "js/**/*"
+    ],
+    "mac": {
+      "target": "dmg"
+    },
+    "win": {
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

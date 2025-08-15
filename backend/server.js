@@ -46,9 +46,9 @@ function handleLaunchBrowser(sessionId) {
 
 function handleStartAutomation(sessionId, payload) {
     try {
-        const { url, seat, date } = payload;
+        const { url, seat, date, notificationEmail } = payload; // notificationEmail 추출
         const productId = url.split('/').pop();
-        startTicketing(productId, seat, date, sessionId);
+        startTicketing(productId, seat, date, sessionId, notificationEmail); // 함수로 전달
     } catch (error) {
         log.addErrorLog(`Failed to start automation: ${error.message}`, sessionId);
     }

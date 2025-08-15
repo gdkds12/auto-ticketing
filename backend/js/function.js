@@ -24,40 +24,35 @@ async function connectToBrowser(sessionId, retries = 5, delay = 1000) {
                 req.on('error', reject);
                 req.end();
             });
-            return puppeteer.connect({ browserWSEndpoint, defaultViewport: null });
+            return puppeteer.connect({ browserWSEndpoint, defaultViewport: null, protocolTimeout: 0 });
         } catch (error) {
             if (i < retries - 1) {
-                log.addLog(`Connection attempt ${i + 1} failed. Retrying in ${delay / 1000}s...`, sessionId);
+                log.addLog(`Connection attempt ${i + 1} failed. Retrying...`, sessionId);
                 await new Promise(res => setTimeout(res, delay));
             } else {
-                log.addErrorLog("All connection attempts failed.", sessionId);
-                throw new Error("Could not connect to Chrome. Ensure the Chrome window launched by the app is still open.");
+                throw new Error("Could not connect to Chrome.");
             }
         }
     }
 }
 
-async function startTicketing(consertId, numberPerson, day, sessionId) {
+async function startTicketing(consertId, numberPerson, day, sessionId, notificationEmail) {
     let browser;
     let page;
     try {
-        log.addLog("Connecting to the running Chrome browser...", sessionId);
+        log.addLog("Connecting to the browser...", sessionId);
         browser = await connectToBrowser(sessionId);
-        log.addLog("Successfully connected to the browser.", sessionId);
+        log.addLog("Successfully connected.", sessionId);
 
         const pages = await browser.pages();
         const targetUrl = `https://tickets.interpark.com/goods/${consertId}`;
         page = pages.find(p => p.url().startsWith(targetUrl));
-
-        if (!page) {
-            throw new Error(`Ticketing page (${targetUrl}) not found. Please ensure you have the correct page open.`);
-        }
+        if (!page) throw new Error(`Ticketing page (${targetUrl}) not found.`);
         
         log.addLog("Ticketing page found. Starting automation.", sessionId);
         await page.bringToFront();
 
-        const ticketSelector = '.stickyWrap';
-        await page.waitForSelector(ticketSelector);
+        await page.waitForSelector('.stickyWrap');
         
         let mutedDayLength = (await page.$$('.muted')).length;
         let dayCalculate = mutedDayLength + Number(day);
@@ -72,66 +67,91 @@ async function startTicketing(consertId, numberPerson, day, sessionId) {
         log.addLog("Booking button clicked. Waiting for popup...", sessionId);
         
         let popupPage = await newPagePromise;
-        log.addLog("Popup window opened. Waiting for the queue to pass (up to 60 minutes)...", sessionId);
+        log.addLog("Popup opened. Waiting for queue (up to 60 mins)...", sessionId);
 
         await popupPage.waitForSelector('#divBookSeat', { timeout: 3600000 });
-        log.addLog("Seat selection page loaded successfully!", sessionId);
+        log.addLog("Seat selection page loaded!", sessionId);
 
         let iframeWindow = await popupPage.$('iframe[id="ifrmSeat"]');
         if (!iframeWindow) throw new Error("Seat selection iframe (ifrmSeat) not found.");
         let frame = await iframeWindow.contentFrame();
 
+        // --- The Ultimate Ticket Scanning Loop ---
+        log.addLog("Starting the ultimate seat scanning loop. This will run indefinitely until a seat is found.", sessionId);
+        
         while (true) {
             try {
+                // 1. Get the seat detail frame
                 await frame.waitForSelector('#ifrmSeatDetail', { timeout: 10000 });
                 let detailFrame = await (await frame.$('#ifrmSeatDetail')).contentFrame();
 
-                const seatArr = await detailFrame.$$('span[class="SeatN"]');
+                // 2. Get all clickable zones/areas
+                const zones = await detailFrame.$$('map > area');
+                if (zones.length === 0) {
+                    log.addLog("No seating zones found on the map. Checking for direct seats...", sessionId);
+                    // This handles cases where there's no map, just seats
+                } else {
+                    log.addLog(`Found ${zones.length} zones to scan.`, sessionId);
+                    // 3. Loop through each zone
+                    for (let i = 0; i < zones.length; i++) {
+                        const currentZone = (await detailFrame.$$('map > area'))[i];
+                        const zoneTitle = await currentZone.evaluate(el => el.getAttribute('title'));
+                        log.addLog(`Scanning zone: ${zoneTitle}...`, sessionId);
+                        await currentZone.click();
+                        await new Promise(r => setTimeout(r, 250 + Math.random() * 250)); // Short delay
+                    }
+                }
 
+                // 4. Check for available seats in the current view
+                const seatArr = await detailFrame.$$('span[class="SeatN"]');
                 if (seatArr.length > 0) {
-                    log.addLog(`[SUCCESS] Found ${seatArr.length} available seat(s)! Attempting to select...`, sessionId);
-                    
+                    log.addLog(`[SUCCESS] Found ${seatArr.length} available seat(s)! Selecting...`, sessionId);
                     for (let i = 0; i < numberPerson; i++) {
-                        if(i >= seatArr.length) {
-                            log.addErrorLog(`Not enough seats. Only ${seatArr.length} available.`, sessionId);
-                            break;
-                        }
+                        if (i >= seatArr.length) break;
                         await seatArr[i].click();
                         log.addLog(`Seat ${i + 1} selected.`, sessionId);
                     }
 
-                    await frame.click('body > form:nth-child(2) > div > div.contWrap > div.seatR > div > div.btnWrap > a');
+                    await frame.click('#NextStepLink'); // Use ID for reliability
                     log.addLog("Seat selection complete.", sessionId);
-                    log.addLog("Please enter the captcha manually!", sessionId);
                     
-                    break; 
-                } else {
-                    log.addLog("No available seats. Refreshing seat list and retrying...", sessionId);
-                    await new Promise(r => setTimeout(r, 500 + Math.random() * 1000));
-                    await frame.goto(frame.url());
+                    const supabase = require('./log.js').getSupabase(); // Get supabase instance from log module
+                    await supabase.from('logs').insert({
+                        session_id: sessionId,
+                        level: 'SUCCESS',
+                        message: `Successfully secured ${numberPerson} seat(s) for product ${consertId}.`,
+                        notification_email: notificationEmail
+                    });
+                    
+                    log.addLog("Manual captcha input required!", sessionId);
+                    return; // Exit the function successfully
                 }
+
+                // 5. If no seats, go back and repeat
+                log.addLog("No seats found. Reloading seat frame to scan again.", sessionId);
+                await frame.goto(frame.url());
+                await new Promise(r => setTimeout(r, 500 + Math.random() * 1000));
+
             } catch (error) {
-                log.addErrorLog(`An error occurred during seat selection. Retrying... Error: ${error.message}`, sessionId);
-                await new Promise(r => setTimeout(r, 1000));
-                try {
-                    await frame.goto(frame.url());
-                } catch (refreshError) {
-                    log.addErrorLog(`Failed to refresh seat frame: ${refreshError.message}`, sessionId);
-                }
+                log.addErrorLog(`Scanner loop interrupted (e.g., by captcha). Recovering... Error: ${error.message}`, sessionId);
+                await new Promise(r => setTimeout(r, 2000)); // Wait for user to solve captcha
+                // Attempt to reload the main seat frame to reset the state
+                try { await frame.goto(frame.url()); } catch (e) {}
             }
         }
-
     } catch (e) {
         log.addErrorLog(`Automation failed: ${e.message}`, sessionId);
         if (page) {
             const screenshotPath = path.join(__dirname, '..', 'automation_error.png');
             await page.screenshot({ path: screenshotPath });
-            log.addErrorLog(`Screenshot of the error has been saved to '${screenshotPath}'.`, sessionId);
+            log.addErrorLog(`Screenshot saved to '${screenshotPath}'.`, sessionId);
         }
     } finally {
+        // The browser connection is now intentionally kept open for the user
+        // to complete the final steps (captcha, payment).
+        log.addLog("Automation loop finished. Handing over control to the user.", sessionId);
         if (browser) {
             await browser.disconnect();
-            log.addLog("Disconnected from the browser.", sessionId);
         }
     }
 }

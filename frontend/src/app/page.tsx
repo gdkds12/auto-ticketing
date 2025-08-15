@@ -26,6 +26,9 @@ export default function Home() {
     seat: '1',
     date: '1',
   });
+  // State for the notification email
+  const [notificationEmail, setNotificationEmail] = useState('');
+
   const [logs, setLogs] = useState<string[]>([]);
   const [status, setStatus] = useState('Idle');
   const [browserLaunched, setBrowserLaunched] = useState(false);
@@ -84,12 +87,16 @@ export default function Home() {
   };
 
   const handleRun = async () => {
+    if (!notificationEmail) {
+        addLog('[ERROR] - Please enter a notification email address.');
+        return;
+    }
     setStatus('Running...');
     addLog('Starting automation process...');
     const { error } = await supabase.from('commands').insert({
       session_id: sessionId,
       command: 'start-automation',
-      payload: formData
+      payload: { ...formData, notificationEmail } // Send email along with other data
     });
     if (error) {
       addLog(`[ERROR] - Failed to send start command: ${error.message}`);
@@ -107,7 +114,23 @@ export default function Home() {
         </h1>
         
         <div className="space-y-6">
-          {/* Input fields remain the same */}
+          {/* Input fields */}
+          <div>
+            <label htmlFor="notificationEmail" className="block text-sm font-medium text-gray-700">
+              알림 받을 이메일 주소
+            </label>
+            <input
+              type="email"
+              name="notificationEmail"
+              id="notificationEmail"
+              value={notificationEmail}
+              onChange={(e) => setNotificationEmail(e.target.value)}
+              required
+              disabled={browserLaunched}
+              className="mt-1 block w-full px-3 py-2 bg-white border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100"
+              placeholder="user@example.com"
+            />
+          </div>
           <div>
             <label htmlFor="url" className="block text-sm font-medium text-gray-700">
               공연 URL 또는 상품 ID

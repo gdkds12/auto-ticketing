@@ -6,7 +6,7 @@ const RESEND_API_KEY = Deno.env.get("RESEND_API_KEY");
 serve(async (req) => {
   if (!RESEND_API_KEY) {
     return new Response(
-      JSON.stringify({ error: "RESEND_API_KEY is not set in Supabase secrets." }),
+      JSON.stringify({ error: "RESEND_API_KEY is not set." }),
       { headers: { "Content-Type": "application/json" }, status: 500 },
     );
   }
@@ -15,13 +15,21 @@ serve(async (req) => {
     const resend = new Resend(RESEND_API_KEY);
     const { record } = await req.json();
 
-    // 이메일 주소를 수정하세요!
-    const fromEmail = "onboarding@resend.dev"; // Resend 샌드박스 기본 주소
-    const toEmail = "gdkds12@gmail.com";       // 알림을 받을 이메일 주소
+    // Get the target email from the log record
+    const toEmail = record.notification_email;
+
+    if (!toEmail) {
+      return new Response(
+        JSON.stringify({ error: "notification_email not found in the log record." }),
+        { headers: { "Content-Type": "application/json" }, status: 400 },
+      );
+    }
+
+    const fromEmail = "onboarding@resend.dev";
 
     const { data, error } = await resend.emails.send({
       from: `Auto-Ticketing <${fromEmail}>`,
-      to: [toEmail],
+      to: [toEmail], // Use the email from the log
       subject: "🎉 예매 성공 알림!",
       html: `
         <h1>예매 성공!</h1>

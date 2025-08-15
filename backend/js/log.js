@@ -4,6 +4,11 @@ function init(supabaseClient) {
   supabase = supabaseClient;
 }
 
+// function.js에서 Supabase 클라이언트를 재사용할 수 있도록 getter 함수 추가
+function getSupabase() {
+  return supabase;
+}
+
 async function addLog(msg, sessionId) {
   console.log(`[INFO] - ${msg}`);
   if (supabase && sessionId) {
@@ -30,6 +35,7 @@ async function addErrorLog(msg, sessionId) {
 
 module.exports = {
   init,
+  getSupabase, // getter 함수 export
   addLog,
   addErrorLog
 };
